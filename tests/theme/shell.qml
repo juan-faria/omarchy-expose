@@ -180,7 +180,7 @@ ShellRoot {
         // Page 3 skips the drag toggle, which is disabled while the strip is off.
         // Page 4: category, enable, four corner actions, top right's command,
         // all displays, ignore fullscreen, delay.
-        var expectedCounts = [5, 7, 3, 5, 10, 8];
+        var expectedCounts = [5, 8, 3, 5, 10, 8];
         require(items.length === expectedCounts[index % 6], "focusable controls on page " + index);
         settings.focusSettingsCategory();
         require(items[0].activeFocus, "category focus on page " + index);
