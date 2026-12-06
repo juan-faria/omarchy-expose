@@ -109,6 +109,18 @@ function smoothstep(edge0, edge1, value) {
 // Below this progress a closing's cover starts to leave.
 var coverClosingEdge = 0.04;
 
+function workspaceSlideDuration(animations) {
+    if (!Array.isArray(animations))
+        return 0;
+    var byName = {};
+    animations.forEach(function (animation) { byName[animation.name] = animation; });
+    var workspace = byName.workspaces && byName.workspaces.overridden ? byName.workspaces : byName.global;
+    return Math.max.apply(null, ["workspacesIn", "workspacesOut"].map(function (name) {
+        var leaf = byName[name] && byName[name].overridden ? byName[name] : workspace;
+        return leaf && leaf.enabled ? Math.ceil(Math.max(0, Number(leaf.speed) || 0) * 100) : 0;
+    }));
+}
+
 // The backdrop that covers the desktop behind the previews. The previews are
 // opaque from the first frame and lie exactly on their windows, so the real
 // windows only show where a preview has moved off them; the backdrop covers

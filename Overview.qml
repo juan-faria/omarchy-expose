@@ -301,8 +301,10 @@ Item {
     // lets go of the keyboard, so its preview lands on top of its own kind.
     property var glideLandingTop: null
     property int activationRestoreWorkspaceId: -1
-    property bool awaitingFloatingActivation: false
-    property int floatingActivationSequence: 0
+    property bool awaitingActivation: false
+    property int activationSequence: 0
+    property bool switchingWorkspaceForActivation: false
+    property int workspaceSlideDuration: 0
     // The workspace each display is about to show, by display name, when the
     // overview closes onto another workspace: its GlideMotion.workspaceKey.
     // Previews then land on the windows that will be there, not on the ones
@@ -452,8 +454,10 @@ Item {
         root.pendingWorkspace = null;
         root.glideLandingTop = null;
         root.activationRestoreWorkspaceId = -1;
-        root.awaitingFloatingActivation = false;
-        floatingActivationTimeout.stop();
+        root.awaitingActivation = false;
+        activationTimeout.stop();
+        workspaceSlideTimer.stop();
+        root.switchingWorkspaceForActivation = false;
         root.glideLandingWorkspaces = {};
         root.closingWorkspaces = null;
         root.draggedToplevel = null;
@@ -513,7 +517,10 @@ Item {
     function installLayerRule() {
         Quickshell.execDetached([root.pluginDir + "/background-blur-session", "--layer-rule"]);
     }
-    Component.onCompleted: root.installLayerRule()
+    Component.onCompleted: {
+        root.installLayerRule();
+        workspaceAnimations.running = true;
+    }
 
     function startDismiss(notifyShell, replay) {
         root.openingSwipe = null;
@@ -537,7 +544,7 @@ Item {
         if (root.backgroundBlurReleasePhase > 0)
             return;
         if (root.surfaceMounted) {
-            if (!root.awaitingFloatingActivation)
+            if (!root.awaitingActivation)
                 root.beginExitMotion();
             return;
         }
@@ -552,27 +559,52 @@ Item {
     }
 
     function beginExitMotion() {
-        if (root.glideStyle && root.motionSettled && !root.glideAnythingLands())
+        if (root.glideStyle && !root.switchingWorkspaceForActivation && root.motionSettled && !root.glideAnythingLands())
             root.glideFading = true;
         root.animateMotionTo(0);
     }
 
-    function finishFloatingActivation() {
-        if (!root.awaitingFloatingActivation)
+    function finishActivationHandoff() {
+        if (!root.awaitingActivation)
             return;
-        root.awaitingFloatingActivation = false;
-        floatingActivationTimeout.stop();
+        root.awaitingActivation = false;
+        activationTimeout.stop();
+        if (root.switchingWorkspaceForActivation && root.workspaceSlideDuration > 0)
+            workspaceSlideTimer.restart();
         root.beginExitMotion();
     }
 
     Timer {
-        id: floatingActivationTimeout
+        id: activationTimeout
         // The compositor normally acknowledges the dispatch before this.
         interval: 300
         onTriggered: {
             if (root.pendingActivation)
                 root.dispatchPendingActivation();
-            root.finishFloatingActivation();
+            root.finishActivationHandoff();
+        }
+    }
+
+    Timer {
+        id: workspaceSlideTimer
+        interval: root.workspaceSlideDuration
+        onTriggered: {
+            if (!overviewMotionAnimation.running)
+                root.animateMotionTo(0);
+        }
+    }
+
+    Process {
+        id: workspaceAnimations
+        command: ["hyprctl", "-j", "animations"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.workspaceSlideDuration = GlideMotion.workspaceSlideDuration(JSON.parse(text)[0]);
+                } catch (error) {
+                    console.warn("Exposé could not read workspace animation timings:", error);
+                }
+            }
         }
     }
 
@@ -819,11 +851,15 @@ Item {
         var next = target >= 0.5 ? 1 : 0;
         overviewMotionAnimation.stop();
         root.motionTarget = next;
-        var distance = Math.abs(next - root.motionProgress);
+        var waitForWorkspace = next === 0 && workspaceSlideTimer.running;
+        var end = waitForWorkspace ? GlideMotion.coverClosingEdge : next;
+        var distance = Math.abs(end - root.motionProgress);
         var releaseSpeed = root.swipeReleaseSpeed;
         root.swipeReleaseSpeed = NaN;
         // Omarchy's no-animations mode (`omarchy toggle animations`) skips the
         // transition and lands on the final frame.
+        if (waitForWorkspace && root.motionProgress <= end)
+            return;
         if (distance < 0.001 || Style.reduceMotion) {
             root.motionProgress = next;
             root.completeMotion();
@@ -833,7 +869,7 @@ Item {
             root.slideMotionDirection = String(root.slideDirection[next > 0 ? "in" : "out"]);
         root.motionEpoch++;
         overviewMotionAnimation.from = root.motionProgress;
-        overviewMotionAnimation.to = next;
+        overviewMotionAnimation.to = end;
         var configuredDuration = next > root.motionProgress
             ? root.animationInDurationFor(root.animationStyle)
             : root.animationOutDurationFor(root.animationStyle);
@@ -855,6 +891,9 @@ Item {
                 ? Easing.OutQuart
                 : (next > root.motionProgress ? Easing.OutCubic : Easing.InCubic);
         }
+        if (next === 0 && root.switchingWorkspaceForActivation && !waitForWorkspace
+                && root.motionProgress <= GlideMotion.coverClosingEdge)
+            overviewMotionAnimation.duration = 65;
         overviewMotionAnimation.start();
     }
 
@@ -1446,12 +1485,19 @@ Item {
         var address = WindowModel.addressFor(top);
         if (address && root.minimizeFloatingOnTiledActivation && !floating)
             root.prepareActivationBeforeDismiss(address, root.activationRestoreWorkspaceId);
-        // Release the keyboard while the overview is still in place so the
-        // selected floating window is focused before the exit starts.
-        if (address && floating && root.surfaceMounted) {
-            root.floatingActivationSequence++;
-            root.awaitingFloatingActivation = true;
-            floatingActivationTimeout.restart();
+        var workspaceMonitor = top.workspace && top.workspace.monitor;
+        var landingWorkspace = workspaceMonitor && root.glideLandingWorkspaces[workspaceMonitor.name];
+        var currentWorkspace = workspaceMonitor && workspaceMonitor.lastIpcObject
+            && GlideMotion.workspaceKey(workspaceMonitor.lastIpcObject.activeWorkspace);
+        root.switchingWorkspaceForActivation = Boolean(address) && root.glideMotion && !Style.reduceMotion
+            && !WindowModel.isMinimized(top) && ipc.pinned !== true
+            && Boolean(landingWorkspace && currentWorkspace && landingWorkspace !== currentWorkspace);
+        // Focus can change the workspace or put a float over a fullscreen tile.
+        // Let the keyboard go while the cover is still in place.
+        if (address && (floating || root.switchingWorkspaceForActivation) && root.surfaceMounted) {
+            root.activationSequence++;
+            root.awaitingActivation = true;
+            activationTimeout.restart();
         }
         root.dismiss();
     }
@@ -1678,8 +1724,8 @@ Item {
         if (!root.moveCursorToWindow)
             focus = "local p = hl.get_cursor_pos(); " + focus
                 + "; hl.dispatch(hl.dsp.cursor.move({ x = p.x, y = p.y }))";
-        if (root.awaitingFloatingActivation)
-            focus += "; hl.dispatch(hl.dsp.event('expose:activation-ready:" + root.floatingActivationSequence + "'))";
+        if (root.awaitingActivation)
+            focus += "; hl.dispatch(hl.dsp.event('expose:activation-ready:" + root.activationSequence + "'))";
         Hyprland.dispatch("(function() " + focus + " end)");
     }
 
@@ -2192,7 +2238,14 @@ Item {
         id: overviewMotionAnimation
         target: root
         property: "motionProgress"
-        onFinished: root.completeMotion()
+        onFinished: {
+            if (root.motionTarget === 0 && to > 0) {
+                if (!workspaceSlideTimer.running)
+                    root.animateMotionTo(0);
+            } else {
+                root.completeMotion();
+            }
+        }
     }
 
     WallpaperSource {
@@ -2334,6 +2387,7 @@ Item {
             if (event && event.name === "configreloaded") {
                 compositorBorders.refresh();
                 root.installLayerRule();
+                workspaceAnimations.running = true;
             }
             if (event && event.name === "custom" && event.data === "expose.window-overview:toggle")
                 root.toggle();
@@ -2341,8 +2395,8 @@ Item {
                 root.handleOpeningSwipe(event.data.slice(root.openingSwipeEvent.length));
             if (event && event.name === "custom" && event.data.indexOf(root.closingSwipeEvent) === 0)
                 root.handleClosingSwipe(event.data.slice(root.closingSwipeEvent.length));
-            if (event && event.name === "custom" && event.data === "expose:activation-ready:" + root.floatingActivationSequence)
-                root.finishFloatingActivation();
+            if (event && event.name === "custom" && event.data === "expose:activation-ready:" + root.activationSequence)
+                root.finishActivationHandoff();
             if (event && event.name === "fullscreen" && root.hotCornerIgnoreFullscreen)
                 Hyprland.refreshToplevels();
         }

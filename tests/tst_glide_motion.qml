@@ -139,6 +139,17 @@ TestCase {
         verify(GlideMotion.followSwipe(fast, 0.05, -0.5, 0.016) < fast);
     }
 
+    function test_workspaceSwitchWaitUsesEffectiveAnimation() {
+        var workspace = {name: "workspaces", enabled: true, overridden: true, speed: 3.5};
+        var entering = {name: "workspacesIn", overridden: false, speed: 0};
+        var leaving = {name: "workspacesOut", overridden: true, enabled: true, speed: 5};
+        compare(GlideMotion.workspaceSlideDuration([workspace, entering, leaving]), 500);
+        leaving.enabled = false;
+        compare(GlideMotion.workspaceSlideDuration([workspace, entering, leaving]), 350);
+        workspace.enabled = false;
+        compare(GlideMotion.workspaceSlideDuration([workspace, entering, leaving]), 0);
+    }
+
     function test_swipeSettleUsesInitialVelocity() {
         var slow = GlideMotion.settleSwipe(0.5, 0);
         var fast = GlideMotion.settleSwipe(0.5, 3);
