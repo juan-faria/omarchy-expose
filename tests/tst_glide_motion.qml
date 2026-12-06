@@ -131,4 +131,20 @@ TestCase {
         verify(GlideMotion.stackZ({floating: true}, true, false)
             > GlideMotion.stackZ({fullscreen: 2, focusHistoryID: 0}, false, true));
     }
+
+    function test_swipeTrackingLimitsCatchUpAndReverses() {
+        var slow = GlideMotion.followSwipe(0.1, 0.8, 0.1, 0.016);
+        var fast = GlideMotion.followSwipe(0.1, 0.8, 4, 0.016);
+        verify(slow > 0.1 && slow < fast && fast < 0.8);
+        verify(GlideMotion.followSwipe(fast, 0.05, -0.5, 0.016) < fast);
+    }
+
+    function test_swipeSettleUsesInitialVelocity() {
+        var slow = GlideMotion.settleSwipe(0.5, 0);
+        var fast = GlideMotion.settleSwipe(0.5, 3);
+        verify(fast.duration < slow.duration);
+        compare(slow.curve[1], 0);
+        fuzzyCompare(3 * fast.curve[1] * 0.5 / (fast.duration / 1000), 3, 0.001);
+        verify(GlideMotion.settleSwipe(0.01, 6).curve[1] <= 1);
+    }
 }

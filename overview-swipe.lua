@@ -7,10 +7,15 @@ return function(direction)
   assert(direction == "up" or direction == "down", "Expected an up or down gesture")
   local sign = direction == "up" and -1 or 1
   local kind = direction == "up" and "opening" or "closing"
-  local travel, last_time, speed
+  local travel, last_time, speed, instant_speed
 
   local function send(message)
     hl.dispatch(hl.dsp.event("expose.window-overview:" .. kind .. "-swipe:" .. message))
+  end
+
+  local function velocity_field(value)
+    local progress_per_second = value / distance
+    return math.floor(1000 * math.max(-6, math.min(6, progress_per_second)))
   end
 
   return {
@@ -18,21 +23,25 @@ return function(direction)
       travel = 0
       last_time = event.time_ms
       speed = 0
+      instant_speed = 0
       send("start")
     end,
     update = function(event)
       local delta = sign * event.delta.y
       local elapsed = event.time_ms - last_time
       if elapsed > 0 then
-        speed = delta * 1000 / elapsed
+        instant_speed = delta * 1000 / elapsed
+        speed = speed + (instant_speed - speed) * (1 - math.exp(-elapsed / 45))
       end
       last_time = event.time_ms
       travel = math.max(0, math.min(distance, travel + delta))
-      send(math.floor(1000 * travel / distance))
+      send(math.floor(1000 * travel / distance) .. ":" .. velocity_field(speed))
     end,
     finish = function(event)
-      local flicked = travel > 0 and speed >= flick_speed and event.time_ms - last_time <= flick_max_age
-      send(not event.cancelled and (travel >= distance * commit_ratio or flicked) and "commit" or "cancel")
+      local recent = event.time_ms - last_time <= flick_max_age
+      local flicked = travel > 0 and recent and instant_speed >= flick_speed
+      local outcome = not event.cancelled and (travel >= distance * commit_ratio or flicked) and "commit" or "cancel"
+      send(outcome .. ":" .. velocity_field(recent and not event.cancelled and speed or 0))
     end,
   }
 end

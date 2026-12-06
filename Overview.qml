@@ -335,6 +335,7 @@ Item {
     property var openingSwipe: null
     readonly property string openingSwipeEvent: "expose.window-overview:opening-swipe:"
     property var closingSwipe: null
+    property real swipeReleaseSpeed: NaN
     readonly property string closingSwipeEvent: "expose.window-overview:closing-swipe:"
     // Cards bind to this instead of motionProgress so the animation only
     // notifies them twice, not once per frame.
@@ -442,6 +443,7 @@ Item {
     function open(payload) {
         root.openingSwipe = null;
         root.closingSwipe = null;
+        root.swipeReleaseSpeed = NaN;
         // Taken before the overlay takes keyboard focus. Right after a shell
         // restart the active window is not known yet; focus history may be.
         root.originToplevel = Hyprland.activeToplevel || WindowModel.mostRecent(root.allToplevels);
@@ -713,13 +715,16 @@ Item {
     }
 
     function handleOpeningSwipe(message) {
+        var fields = message.split(":");
+        message = fields[0];
+        var speed = root.swipeEventSpeed(fields[1]);
         if (message === "start") {
             if (!root.glideStyle || Style.reduceMotion || root.opened || root.openingPending) {
                 root.toggle();
                 return;
             }
             root.open("{}");
-            root.openingSwipe = { progress: 0, released: false };
+            root.openingSwipe = { progress: 0, speed: 0, released: false };
             // Reopening during an exit can reuse an already mounted surface.
             if (root.opened)
                 root.applyOpeningSwipe();
@@ -728,15 +733,17 @@ Item {
         if (!root.openingSwipe || root.openingSwipe.released)
             return;
         if (message === "cancel") {
+            root.swipeReleaseSpeed = speed;
             root.dismiss();
             return;
         }
         if (message === "commit") {
-            root.openingSwipe = { progress: root.openingSwipe.progress, released: true };
+            root.swipeReleaseSpeed = speed;
+            root.openingSwipe = { progress: root.openingSwipe.progress, speed: speed, released: true };
         } else {
             if (!/^\d{1,4}$/.test(message))
                 return;
-            root.openingSwipe = { progress: Math.min(1, Number(message) / 1000), released: false };
+            root.openingSwipe = { progress: Math.min(1, Number(message) / 1000), speed: speed, released: false };
         }
         if (root.openingSwipe.released && root.opened && !root.glideGateActive)
             root.applyOpeningSwipe();
@@ -751,6 +758,9 @@ Item {
     }
 
     function handleClosingSwipe(message) {
+        var fields = message.split(":");
+        message = fields[0];
+        var speed = -root.swipeEventSpeed(fields[1]);
         if (message === "start") {
             if (!root.opened || !root.selection || root.closingSwipe)
                 return;
@@ -759,7 +769,7 @@ Item {
                 return;
             }
             root.openingSwipe = null;
-            root.closingSwipe = { top: root.selection, progress: root.motionProgress };
+            root.closingSwipe = { top: root.selection, progress: root.motionProgress, speed: 0 };
             root.setActivationLanding(root.closingSwipe.top);
             root.clearPreview();
             root.stopGlideGate();
@@ -770,6 +780,8 @@ Item {
         }
         if (!root.closingSwipe)
             return;
+        if (message === "commit" || message === "cancel")
+            root.swipeReleaseSpeed = speed;
         if (message === "commit" && WindowModel.addressFor(root.closingSwipe.top)) {
             root.activate(root.closingSwipe.top);
         } else if (message === "cancel" || message === "commit") {
@@ -778,8 +790,12 @@ Item {
         } else if (/^\d{1,4}$/.test(message)) {
             // Keep the cover opaque until the selected window is activated.
             root.closingSwipe = { top: root.closingSwipe.top,
-                progress: Math.max(GlideMotion.coverClosingEdge, 1 - Number(message) / 1000) };
+                progress: Math.max(GlideMotion.coverClosingEdge, 1 - Number(message) / 1000), speed: speed };
         }
+    }
+
+    function swipeEventSpeed(field) {
+        return /^-?\d{1,4}$/.test(field || "") ? Math.max(-6, Math.min(6, Number(field) / 1000)) : 0;
     }
 
     // Swipe packets and display frames arrive at different rates. Ease from
@@ -793,10 +809,8 @@ Item {
         running: root.trackedSwipe !== null
             && Math.abs(root.trackedSwipe.progress - root.motionProgress) > 0.0001
         onTriggered: {
-            var target = root.trackedSwipe.progress;
-            var gap = target - root.motionProgress;
-            var blend = 1 - Math.exp(-Math.min(swipeMotion.frameTime, 0.025) / 0.025);
-            root.motionProgress = Math.abs(gap) < 0.001 ? target : root.motionProgress + gap * blend;
+            root.motionProgress = GlideMotion.followSwipe(root.motionProgress, root.trackedSwipe.progress,
+                root.trackedSwipe.speed, swipeMotion.frameTime);
         }
     }
 
@@ -806,6 +820,8 @@ Item {
         overviewMotionAnimation.stop();
         root.motionTarget = next;
         var distance = Math.abs(next - root.motionProgress);
+        var releaseSpeed = root.swipeReleaseSpeed;
+        root.swipeReleaseSpeed = NaN;
         // Omarchy's no-animations mode (`omarchy toggle animations`) skips the
         // transition and lands on the final frame.
         if (distance < 0.001 || Style.reduceMotion) {
@@ -822,7 +838,13 @@ Item {
             ? root.animationInDurationFor(root.animationStyle)
             : root.animationOutDurationFor(root.animationStyle);
         overviewMotionAnimation.duration = Math.max(1, Math.round(configuredDuration * distance));
-        if (root.glideStyle) {
+        if (root.glideStyle && isFinite(releaseSpeed)) {
+            var directedSpeed = next > root.motionProgress ? releaseSpeed : -releaseSpeed;
+            var settle = GlideMotion.settleSwipe(distance, Math.max(0, directedSpeed));
+            overviewMotionAnimation.duration = settle.duration;
+            overviewMotionAnimation.easing.type = Easing.BezierSpline;
+            overviewMotionAnimation.easing.bezierCurve = settle.curve;
+        } else if (root.glideStyle) {
             // One ease-out both ways: windows leave at once, without a jump on
             // the first frame, and settle softly into the grid or back onto
             // the desktop.
