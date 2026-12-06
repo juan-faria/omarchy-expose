@@ -101,6 +101,7 @@ Removal leaves nothing behind: Exposé keeps no files outside its plugin directo
 | Space | Quick Look the hovered or selected preview (enlarge or restore) |
 | Shift+Space | Quick Look in slow motion |
 | Tab | Toggle all windows or the current workspace |
+| Shift+Tab | Open Settings |
 | 1-9, 0 | With the workspace strip on and no filter typed: switch to that workspace of the display the strip shows |
 | Shift+Q | Close the selected window |
 | Enter | Activate the selected window |
@@ -146,7 +147,7 @@ Settings saved by older versions keep working: the one corner chosen there opens
 
 ## Settings
 
-Open **Settings** from the footer while the overview is open. It is fully keyboard driven: 1-6 jump to a section, Up/Down move between controls, Left/Right adjust sliders and choices, Space or Enter flip toggles and press buttons, Escape closes. Changes apply immediately. Settings are grouped into **Appearance**, **Windows**, **Window labels**, **Workspaces**, **Hot corners**, and **Motion**, with explanatory text beneath the controls:
+Press **Shift+Tab** or click the Settings hint in the footer while the overview is open. In Settings, 1-6 jump to a section, Tab and Shift+Tab move between controls, Up/Down step through them, Left/Right adjust sliders and choices, Space or Enter flip toggles and press buttons, and Escape closes. Changes apply immediately. Settings are grouped into **Appearance**, **Windows**, **Window labels**, **Workspaces**, **Hot corners**, and **Motion**, with explanatory text beneath the controls:
 
 - Opening animation: Glide (default: windows fly between their places on screen and in the grid, as in Mission Control), Original, Fade, Zoom, or Slide. With Omarchy's animations off (`omarchy toggle animations`), the overview appears and disappears at once
 - Animation duration saved per mode, linked for in/out by default or expandable to separate timings
@@ -233,7 +234,7 @@ omarchy-shell expose preview                     # toggle Quick Look on the sele
 omarchy-shell expose activate                    # open the selected window
 ```
 
-After hiding the bottom text, you can restore it while Settings remains open. If you close Settings first, run `omarchy-shell expose showFooter on`.
+After hiding the bottom text, press **Shift+Tab** in the overview to reopen Settings and restore it.
 
 ## Security and system changes
 

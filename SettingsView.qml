@@ -1957,7 +1957,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: "This also hides the Settings link. You can turn it back on while this panel remains open."
+                    text: "This hides the keyboard hints and Settings link."
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     color: Commons.Color.menu.text
@@ -1973,7 +1973,7 @@ Item {
                         id: recoveryText
                         anchors.fill: parent
                         anchors.margins: Style.space(12)
-                        text: "After closing Settings, restore it by running: omarchy-shell expose showFooter on"
+                        text: "Press Shift+Tab in the overview to reopen Settings and restore the bottom text."
                         textFormat: Text.PlainText
                         wrapMode: Text.WordWrap
                         color: Commons.Color.menu.text

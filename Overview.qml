@@ -2149,10 +2149,14 @@ Item {
             if (!event.isAutoRepeat)
                 root.togglePreview(Boolean(event.modifiers & Qt.ShiftModifier));
         }
-        else if (event.key === Qt.Key_Tab
+        else if ((event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)
                 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
-            if (!event.isAutoRepeat)
-                root.toggleWorkspaceScope();
+            if (!event.isAutoRepeat) {
+                if (event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier))
+                    root.openSettings();
+                else
+                    root.toggleWorkspaceScope();
+            }
         }
         else if (event.key === Qt.Key_Left)
             root.moveDirectional(-1, 0, Boolean(event.modifiers & Qt.ShiftModifier));
@@ -3266,7 +3270,7 @@ Item {
 
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        spacing: Style.spacing.xl
+                        spacing: footerHintGap.advanceWidth
                         visible: root.showFooter && overviewWindow.acceptsKeyboard
                         opacity: root.glideChrome
                         // The hints sit on the backdrop, like the floating card footers.
@@ -3274,7 +3278,8 @@ Item {
                         layer.effect: BackdropShadow {}
 
                         Text {
-                            text: "← ↑ ↓ → navigate   Space preview   Tab scope   "
+                            id: shortcutHints
+                            text: "Type to search   ← ↑ ↓ → navigate   Space preview   Tab scope   "
                                 + (root.workspaceStrip ? "1–0 workspace   " : "")
                                 + "Shift+Q close   Enter open   Esc close"
                             textFormat: Text.PlainText
@@ -3284,15 +3289,20 @@ Item {
                             font.pixelSize: Style.font.bodySmall
                         }
 
+                        TextMetrics {
+                            id: footerHintGap
+                            font: shortcutHints.font
+                            text: "   "
+                        }
+
                         Text {
                             id: settingsControl
                             property bool hovered: false
-                            text: "Settings"
+                            text: "Shift+Tab settings"
                             textFormat: Text.PlainText
-                            color: settingsControl.hovered ? Style.hoverStateColor(Commons.Color.menu.text, Commons.Color.accent) : Commons.Color.menu.text
-                            font.family: Style.font.menuFamily
-                            font.pixelSize: Style.font.bodySmall
-                            font.bold: true
+                            color: settingsControl.hovered ? Style.hoverStateColor(shortcutHints.color, Commons.Color.accent) : shortcutHints.color
+                            opacity: settingsControl.hovered ? 1 : shortcutHints.opacity
+                            font: shortcutHints.font
 
                             MouseArea {
                                 anchors.fill: parent
