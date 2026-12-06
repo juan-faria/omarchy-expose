@@ -131,4 +131,32 @@ TestCase {
         verify(GlideMotion.stackZ({floating: true}, true, false)
             > GlideMotion.stackZ({fullscreen: 2, focusHistoryID: 0}, false, true));
     }
+
+    function test_swipeTrackingLimitsCatchUpAndReverses() {
+        var slow = GlideMotion.followSwipe(0.1, 0.8, 0.1, 0.016);
+        var fast = GlideMotion.followSwipe(0.1, 0.8, 4, 0.016);
+        verify(slow > 0.1 && slow < fast && fast < 0.8);
+        verify(GlideMotion.followSwipe(fast, 0.05, -0.5, 0.016) < fast);
+    }
+
+    function test_workspaceSwitchWaitUsesEffectiveAnimation() {
+        var workspace = {name: "workspaces", enabled: true, overridden: true, speed: 3.5};
+        var entering = {name: "workspacesIn", overridden: false, speed: 0};
+        var leaving = {name: "workspacesOut", overridden: true, enabled: true, speed: 5};
+        compare(GlideMotion.workspaceSlideDuration([workspace, entering, leaving]), 500);
+        leaving.enabled = false;
+        compare(GlideMotion.workspaceSlideDuration([workspace, entering, leaving]), 350);
+        workspace.enabled = false;
+        compare(GlideMotion.workspaceSlideDuration([workspace, entering, leaving]), 0);
+    }
+
+    function test_swipeSettleUsesInitialVelocity() {
+        var slow = GlideMotion.settleSwipe(0.5, 0, 700);
+        var fast = GlideMotion.settleSwipe(0.5, 3, 700);
+        verify(fast.duration < slow.duration);
+        compare(slow.curve[1], 0);
+        fuzzyCompare(3 * fast.curve[1] * 0.5 / (fast.duration / 1000), 3, 0.001);
+        verify(GlideMotion.settleSwipe(0.01, 6, 700).curve[1] <= 1);
+        compare(GlideMotion.settleSwipe(0.95, 1.4, 280).duration, 280);
+    }
 }

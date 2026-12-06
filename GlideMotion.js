@@ -57,6 +57,27 @@ function startRect(ipc, monitorIpc, landingWorkspace) {
 // Scale a window grows from when it has no place on screen.
 var growFrom = 0.9;
 
+// Catch up gradually after startup. Slow travel cannot produce a fast jump
+// even when there is a large gap between the finger and the rendered frame.
+function followSwipe(progress, target, speed, frameTime) {
+    var gap = target - progress;
+    var time = Math.max(0, Math.min(frameTime, 0.025));
+    var speedLimit = Math.min(6, 0.7 + Math.abs(speed) * 1.25);
+    var step = Math.min(Math.abs(gap) * (1 - Math.exp(-time / 0.025)), speedLimit * time);
+    return Math.abs(gap) < 0.001 ? target : progress + (gap < 0 ? -step : step);
+}
+
+// Match the incoming velocity in the direction of the destination. Using
+// equally spaced x controls makes the first derivative easy to set.
+function settleSwipe(distance, speed, maximumDuration) {
+    var duration = Math.round(Math.max(100, Math.min(maximumDuration, 1500 * distance / (0.9 + speed))));
+    var initialSlope = speed * duration / (1000 * distance);
+    return {
+        duration: duration,
+        curve: [1 / 3, Math.min(1, initialSlope / 3), 2 / 3, 1, 1, 1]
+    };
+}
+
 // The rectangle a preview is drawn in at `progress` (0 on the desktop, 1 in
 // the grid), between `start` (or growing in place without one) and `final`.
 function rectAt(start, final, progress) {
@@ -87,6 +108,18 @@ function smoothstep(edge0, edge1, value) {
 
 // Below this progress a closing's cover starts to leave.
 var coverClosingEdge = 0.04;
+
+function workspaceSlideDuration(animations) {
+    if (!Array.isArray(animations))
+        return 0;
+    var byName = {};
+    animations.forEach(function (animation) { byName[animation.name] = animation; });
+    var workspace = byName.workspaces && byName.workspaces.overridden ? byName.workspaces : byName.global;
+    return Math.max.apply(null, ["workspacesIn", "workspacesOut"].map(function (name) {
+        var leaf = byName[name] && byName[name].overridden ? byName[name] : workspace;
+        return leaf && leaf.enabled ? Math.ceil(Math.max(0, Number(leaf.speed) || 0) * 100) : 0;
+    }));
+}
 
 // The backdrop that covers the desktop behind the previews. The previews are
 // opaque from the first frame and lie exactly on their windows, so the real

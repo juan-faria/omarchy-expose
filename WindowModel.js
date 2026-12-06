@@ -87,6 +87,14 @@ function willMinimizeForTiledActivation(candidate, chosen, restoreWorkspaceId) {
         && candidate.pid !== chosen.pid && !/^[Xx]dg-desktop-portal/.test(candidate.class || "");
 }
 
+// Keep the preview treatment stable as a window moves into Minimized.
+function hidesFloatOnTiledLanding(candidate, chosen, restoreWorkspaceId) {
+    if (willMinimizeForTiledActivation(candidate, chosen, restoreWorkspaceId))
+        return true;
+    return chosen.floating === false && chosen.workspace && candidate.floating === true
+        && candidate.workspace && candidate.workspace.name === MINIMIZED_WORKSPACE;
+}
+
 function isMinimized(toplevel) {
     var workspace = toplevel && toplevel.workspace ? toplevel.workspace : null;
     return Boolean(workspace) && String(workspace.name || "") === MINIMIZED_WORKSPACE;

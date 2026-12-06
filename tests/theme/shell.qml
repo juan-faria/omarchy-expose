@@ -44,6 +44,7 @@ ShellRoot {
         property string selectionStyle: "outline"
         property bool livePreviews: true
         property string animationStyle: "original"
+        property bool followSwipeGestures: true
         property string animationDurationPreviewStyle: ""
         property int animationInDurationPreview: -1
         property int animationOutDurationPreview: -1
@@ -61,6 +62,9 @@ ShellRoot {
         property real motionProgress: 1
         property int motionEpoch: 0
         property bool glideMotion: false
+        property bool glideHandoffActive: false
+        function glidePreviewOpacityFor(top) { return 1; }
+        function glideHidesFloat(top) { return false; }
         property bool glideGateActive: false
         property var glideLandingTop: null
         function glideStartRectFor(model, screenName) { return null; }
@@ -211,9 +215,11 @@ ShellRoot {
         }
         if (index % 6 === 5) {
             controller.separateTiming = false;
-            require(settings.settingsFocusItems().length === 6, "linked Slide hides separate controls");
+            require(settings.settingsFocusItems().length === 6, "linked Slide hides separate controls and swipe following");
             controller.animationStyle = "original";
-            require(settings.settingsFocusItems().length === 5, "non-Slide hides directions");
+            require(settings.settingsFocusItems().length === 5, "Original hides directions and swipe following");
+            controller.animationStyle = "glide";
+            require(settings.settingsFocusItems().length === 6, "Glide shows swipe following");
             controller.animationStyle = "slide";
             controller.separateTiming = true;
         }

@@ -6,7 +6,7 @@ import qs.Commons
 // Window previews use compositor borders, independently of shell button states.
 QtObject {
     id: root
-    property var snapshot: ({ width: 0, active: "transparent", inactive: "transparent" })
+    property var snapshot: ({ width: 0, rounding: 0, active: "transparent", inactive: "transparent" })
     readonly property var activeSpec: spec(snapshot.active)
     readonly property var inactiveSpec: spec(snapshot.inactive)
 
@@ -37,10 +37,12 @@ QtObject {
             for (var i = 0; i < options.length; i++)
                 values[options[i].option] = options[i];
             var width = values["general:border_size"].int;
+            var rounding = values["decoration:rounding"] ? values["decoration:rounding"].int : 0;
             if (typeof width !== "number" || !isFinite(width) || width < 0)
                 return;
             root.snapshot = {
                 width: width,
+                rounding: Math.max(0, Number(rounding) || 0),
                 active: root.gradientColors(values["general:col.active_border"].gradient),
                 inactive: root.gradientColors(values["general:col.inactive_border"].gradient)
             };
@@ -65,7 +67,7 @@ QtObject {
     }
 
     property Process query: Process {
-        command: ["hyprctl", "-j", "--batch", "getoption general:border_size; getoption general:col.active_border; getoption general:col.inactive_border"]
+        command: ["hyprctl", "-j", "--batch", "getoption general:border_size; getoption general:col.active_border; getoption general:col.inactive_border; getoption decoration:rounding"]
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: root.applySnapshot(text)
