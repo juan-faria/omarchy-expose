@@ -404,11 +404,18 @@ Ui.BorderSurface {
                 readonly property color backing: Commons.Color.background
                 color: Qt.rgba(backing.r, backing.g, backing.b, backing.a * card.glideChrome)
                 clip: true
-                layer.enabled: true
-                layer.textureSize: card.glideTextureScale > 1
-                    ? Qt.size(Math.ceil(width * card.glideTextureScale * Screen.devicePixelRatio),
-                        Math.ceil(height * card.glideTextureScale * Screen.devicePixelRatio))
-                    : Qt.size(0, 0)
+                // A square landing only needs the rectangular clip. Drawing
+                // directly avoids resampling the capture through the mask.
+                layer.enabled: !card.glideShowsLandingChrome || radius > 0
+                layer.textureSize: {
+                    var dpr = Screen.devicePixelRatio;
+                    if (card.glideShowsLandingChrome && card.glideTextureScale > 1 && card.glideTextureScale < 8)
+                        return Qt.size(Math.round(card.glideStart.width * dpr), Math.round(card.glideStart.height * dpr));
+                    if (card.glideTextureScale > 1)
+                        return Qt.size(Math.ceil(width * card.glideTextureScale * dpr),
+                            Math.ceil(height * card.glideTextureScale * dpr));
+                    return Qt.size(0, 0);
+                }
 
                 ColumnLayout {
                     anchors.centerIn: parent
@@ -438,9 +445,11 @@ Ui.BorderSurface {
                 Item {
                     id: captureLayer
                     anchors.centerIn: parent
-                    // Four displays can exhaust the display GPU when every
-                    // screencopy also keeps a double-resolution layer.
-                    readonly property bool doubleResolution: card.controller.multiMonitorMode !== "all-monitors"
+                    // Landing cards draw the capture without an intermediate
+                    // scale that can shift it off the compositor's pixel grid.
+                    // Keep GPU usage bounded when showing every display.
+                    readonly property bool doubleResolution: !card.glideShowsLandingChrome
+                        && card.controller.multiMonitorMode !== "all-monitors"
                     width: parent.width * (doubleResolution ? 2 : 1)
                     height: parent.height * (doubleResolution ? 2 : 1)
                     scale: doubleResolution ? 0.5 : 1
