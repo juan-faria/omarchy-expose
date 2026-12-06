@@ -200,8 +200,9 @@ Ui.BorderSurface {
         ? GlideMotion.rectAt(card.glideStart, card.glideFinal, card.glideProgress)
         : null
     readonly property real glideChrome: card.glideActive ? GlideMotion.chromeOpacity(card.glideProgress) : 1
-    readonly property bool glideFocusedLanding: card.glideActive && card.glideStart !== null
-        && card.modelData === card.controller.glideLandingTop
+    readonly property bool glideShowsLandingChrome: card.glideActive && card.glideStart !== null
+        && card.controller.glideLandingTop !== null
+    readonly property bool glideFocusedLanding: card.modelData === card.controller.glideLandingTop
     readonly property bool glideFullscreenLanding: (Number(WindowModel.ipcFor(card.modelData).fullscreen) & 2) !== 0
     // How much larger than the grid the preview is drawn at most, so its
     // texture is rendered big enough not to look soft on the way.
@@ -276,7 +277,7 @@ Ui.BorderSurface {
         * (card.glideActive && card.controller.glideHidesFloat(card.modelData)
             ? GlideMotion.smoothstep(0.65, 1, card.glideProgress)
             : (card.glideActive && !card.glideStart ? GlideMotion.growOpacity(card.glideProgress) : 1))
-        * card.controller.glidePreviewOpacity
+        * card.controller.glidePreviewOpacityFor(card.modelData)
         * (card.glideHidden ? 0 : 1)
 
     MouseArea {
@@ -392,7 +393,7 @@ Ui.BorderSurface {
                 height: Math.min(parent.height, parent.width / windowAspectRatio)
                 radius: {
                     var gridRadius = Math.max(0, Style.cornerRadius - Style.spacing.xs);
-                    if (!card.glideFocusedLanding || !card.glideRect)
+                    if (!card.glideShowsLandingChrome || !card.glideRect)
                         return gridRadius;
                     var rounding = card.glideFullscreenLanding ? 0 : card.controller.windowBorders.snapshot.rounding;
                     var landingRadius = rounding * width / card.glideRect.width;
@@ -494,7 +495,7 @@ Ui.BorderSurface {
             Loader {
                 id: landingBorder
                 anchors.centerIn: previewFrame
-                active: card.glideFocusedLanding && card.glideRect !== null && !card.glideFullscreenLanding
+                active: card.glideShowsLandingChrome && card.glideRect !== null && !card.glideFullscreenLanding
                     && card.controller.windowBorders.snapshot.width > 0 && opacity > 0
                 opacity: 1 - GlideMotion.smoothstep(0, 0.25, card.glideProgress)
                 z: 5
@@ -511,7 +512,8 @@ Ui.BorderSurface {
                     color: "transparent"
                     radius: card.glideRect && previewFrame.width > 0 && previewFrame.radius > 0
                         ? previewFrame.radius * card.glideRect.width / previewFrame.width + landingBorder.borderWidth : 0
-                    borderSpec: card.controller.windowBorders.activeSpec
+                    borderSpec: card.glideFocusedLanding
+                        ? card.controller.windowBorders.activeSpec : card.controller.windowBorders.inactiveSpec
                 }
             }
 

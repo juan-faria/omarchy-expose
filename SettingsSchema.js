@@ -47,6 +47,7 @@ var specs = {
             { label: "Lift", value: "lift" }
         ]
     },
+    followSwipeGestures: { fallback: true },
     animationStyle: {
         fallback: "glide",
         options: [

@@ -151,11 +151,12 @@ TestCase {
     }
 
     function test_swipeSettleUsesInitialVelocity() {
-        var slow = GlideMotion.settleSwipe(0.5, 0);
-        var fast = GlideMotion.settleSwipe(0.5, 3);
+        var slow = GlideMotion.settleSwipe(0.5, 0, 700);
+        var fast = GlideMotion.settleSwipe(0.5, 3, 700);
         verify(fast.duration < slow.duration);
         compare(slow.curve[1], 0);
         fuzzyCompare(3 * fast.curve[1] * 0.5 / (fast.duration / 1000), 3, 0.001);
-        verify(GlideMotion.settleSwipe(0.01, 6).curve[1] <= 1);
+        verify(GlideMotion.settleSwipe(0.01, 6, 700).curve[1] <= 1);
+        compare(GlideMotion.settleSwipe(0.95, 1.4, 280).duration, 280);
     }
 }

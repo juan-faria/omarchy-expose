@@ -69,8 +69,8 @@ function followSwipe(progress, target, speed, frameTime) {
 
 // Match the incoming velocity in the direction of the destination. Using
 // equally spaced x controls makes the first derivative easy to set.
-function settleSwipe(distance, speed) {
-    var duration = Math.round(Math.max(100, Math.min(700, 1500 * distance / (0.9 + speed))));
+function settleSwipe(distance, speed, maximumDuration) {
+    var duration = Math.round(Math.max(100, Math.min(maximumDuration, 1500 * distance / (0.9 + speed))));
     var initialSlope = speed * duration / (1000 * distance);
     return {
         duration: duration,

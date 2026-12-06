@@ -64,6 +64,7 @@ Item {
     readonly property bool livePreviews: SettingsSchema.read(root.pluginEntry, "livePreviews")
     readonly property var animationStyles: SettingsSchema.values("animationStyle")
     readonly property string animationStyle: SettingsSchema.read(root.pluginEntry, "animationStyle")
+    readonly property bool followSwipeGestures: SettingsSchema.read(root.pluginEntry, "followSwipeGestures")
     readonly property var defaultAnimationDurations: ({ original: 190, glide: 420, fade: 400, zoom: 320, slide: 320 })
     readonly property var animationTimings: {
         var configuredTimings = root.pluginEntry && root.pluginEntry.animationTimings
@@ -289,12 +290,20 @@ Item {
     readonly property bool glideOpening: root.motionTarget > 0
     property bool glideHandoffActive: false
     property real glideHandoffOpacity: 1
-    readonly property real glidePreviewOpacity: root.glideHandoffActive ? Math.min(1, 2 * root.glideHandoffOpacity) : 1
+    function glidePreviewOpacityFor(top) {
+        if (!root.glideHandoffActive)
+            return 1;
+        // Clear background previews before exposing the real window. They
+        // must never be blended on top of the window replacing this card.
+        return top === root.glideLandingTop
+            ? Math.min(1, 3 * root.glideHandoffOpacity)
+            : Math.max(0, Math.min(1, 3 * root.glideHandoffOpacity - 1));
+    }
     readonly property real glideCover: {
         if (!root.glideMotion || root.closingSwipe)
             return 1;
         if (root.glideHandoffActive)
-            return Math.max(0, 2 * root.glideHandoffOpacity - 1);
+            return Math.max(0, 3 * root.glideHandoffOpacity - 2);
         return GlideMotion.coverOpacity(root.motionProgress, root.glideOpening);
     }
     readonly property real glideBackdrop: root.glideMotion ? GlideMotion.backdropStrength(root.motionProgress) : 1
@@ -346,7 +355,7 @@ Item {
     property var openingSwipe: null
     readonly property string openingSwipeEvent: "expose.window-overview:opening-swipe:"
     property var closingSwipe: null
-    property real swipeReleaseSpeed: NaN
+    property var swipeRelease: null
     readonly property string closingSwipeEvent: "expose.window-overview:closing-swipe:"
     // Cards bind to this instead of motionProgress so the animation only
     // notifies them twice, not once per frame.
@@ -457,7 +466,7 @@ Item {
         glideHandoffFade.stop();
         root.glideHandoffActive = false;
         root.glideHandoffOpacity = 1;
-        root.swipeReleaseSpeed = NaN;
+        root.swipeRelease = null;
         // Taken before the overlay takes keyboard focus. Right after a shell
         // restart the active window is not known yet; focus history may be.
         root.originToplevel = Hyprland.activeToplevel || WindowModel.mostRecent(root.allToplevels);
@@ -764,7 +773,7 @@ Item {
         message = fields[0];
         var speed = root.swipeEventSpeed(fields[1]);
         if (message === "start") {
-            if (!root.glideStyle || Style.reduceMotion || root.opened || root.openingPending) {
+            if (!root.followSwipeGestures || !root.glideStyle || Style.reduceMotion || root.opened || root.openingPending) {
                 root.toggle();
                 return;
             }
@@ -778,12 +787,12 @@ Item {
         if (!root.openingSwipe || root.openingSwipe.released)
             return;
         if (message === "cancel") {
-            root.swipeReleaseSpeed = speed;
+            root.swipeRelease = { speed: speed, flick: false };
             root.dismiss();
             return;
         }
-        if (message === "commit") {
-            root.swipeReleaseSpeed = speed;
+        if (message === "commit" || message === "flick") {
+            root.swipeRelease = { speed: speed, flick: message === "flick" };
             root.openingSwipe = { progress: root.openingSwipe.progress, speed: speed, released: true };
         } else {
             if (!/^\d{1,4}$/.test(message))
@@ -809,7 +818,7 @@ Item {
         if (message === "start") {
             if (!root.opened || !root.selection || root.closingSwipe)
                 return;
-            if (!root.glideStyle || Style.reduceMotion) {
+            if (!root.followSwipeGestures || !root.glideStyle || Style.reduceMotion) {
                 root.activate(root.selection);
                 return;
             }
@@ -825,13 +834,14 @@ Item {
         }
         if (!root.closingSwipe)
             return;
-        if (message === "commit" || message === "cancel")
-            root.swipeReleaseSpeed = speed;
-        if (message === "commit" && WindowModel.addressFor(root.closingSwipe.top)) {
+        var committed = message === "commit" || message === "flick";
+        if (committed || message === "cancel")
+            root.swipeRelease = { speed: speed, flick: message === "flick" };
+        if (committed && WindowModel.addressFor(root.closingSwipe.top)) {
             root.glideHandoffOpacity = 1;
             root.glideHandoffActive = true;
             root.activate(root.closingSwipe.top);
-        } else if (message === "cancel" || message === "commit") {
+        } else if (message === "cancel" || committed) {
             root.closingSwipe = null;
             root.animateMotionTo(1);
         } else if (/^\d{1,4}$/.test(message)) {
@@ -869,8 +879,8 @@ Item {
         var waitForWorkspace = next === 0 && workspaceSlideTimer.running && !root.glideHandoffActive;
         var end = waitForWorkspace ? GlideMotion.coverClosingEdge : next;
         var distance = Math.abs(end - root.motionProgress);
-        var releaseSpeed = root.swipeReleaseSpeed;
-        root.swipeReleaseSpeed = NaN;
+        var release = root.swipeRelease;
+        root.swipeRelease = null;
         // Omarchy's no-animations mode (`omarchy toggle animations`) skips the
         // transition and lands on the final frame.
         if (waitForWorkspace && root.motionProgress <= end)
@@ -889,9 +899,10 @@ Item {
             ? root.animationInDurationFor(root.animationStyle)
             : root.animationOutDurationFor(root.animationStyle);
         overviewMotionAnimation.duration = Math.max(1, Math.round(configuredDuration * distance));
-        if (root.glideStyle && isFinite(releaseSpeed)) {
-            var directedSpeed = next > root.motionProgress ? releaseSpeed : -releaseSpeed;
-            var settle = GlideMotion.settleSwipe(distance, Math.max(0, directedSpeed));
+        if (root.glideStyle && release) {
+            var directedSpeed = next > root.motionProgress ? release.speed : -release.speed;
+            var settle = GlideMotion.settleSwipe(distance, Math.max(0, directedSpeed),
+                release.flick && directedSpeed > 0 ? configuredDuration : 700);
             overviewMotionAnimation.duration = settle.duration;
             overviewMotionAnimation.easing.type = Easing.BezierSpline;
             overviewMotionAnimation.easing.bezierCurve = settle.curve;
@@ -1503,6 +1514,10 @@ Item {
         var ipc = WindowModel.ipcFor(top);
         var floating = ipc.floating === true;
         var address = WindowModel.addressFor(top);
+        if (address && floating && root.glideMotion && root.surfaceMounted && !Style.reduceMotion) {
+            root.glideHandoffOpacity = 1;
+            root.glideHandoffActive = true;
+        }
         if (address && root.minimizeFloatingOnTiledActivation && !floating)
             root.prepareActivationBeforeDismiss(address, root.activationRestoreWorkspaceId);
         var workspaceMonitor = top.workspace && top.workspace.monitor;
@@ -2262,7 +2277,7 @@ Item {
         property: "glideHandoffOpacity"
         from: 1
         to: 0
-        duration: 90
+        duration: 105
         onFinished: {
             root.glideHandoffActive = false;
             root.completeMotion();
@@ -2528,6 +2543,7 @@ Item {
         function selectionStyle(style: string): string { return root.setSettingFromIpc("selectionStyle", style); }
         function livePreviews(mode: string): string { return root.setSettingFromIpc("livePreviews", mode); }
         function animationStyle(style: string): string { return root.setSettingFromIpc("animationStyle", style); }
+        function followSwipeGestures(mode: string): string { return root.setSettingFromIpc("followSwipeGestures", mode); }
         function backgroundMode(mode: string): string { return root.setSettingFromIpc("backgroundMode", mode); }
         function backgroundBlur(value: real): string { return root.setSettingFromIpc("backgroundBlur", value); }
         function backgroundDim(value: real): string { return root.setSettingFromIpc("backgroundDim", value); }

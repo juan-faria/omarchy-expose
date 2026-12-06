@@ -996,7 +996,7 @@ Item {
             [windowFooterChoices, workspaceLabelStyleChoices],
             [initialWorkspaceScopeChoices, displayModeChoicesControl, specialWorkspacesToggle, workspaceStripToggle, workspaceDragToggle, workspaceStripIconsToggle],
             [hotCornerToggle, hotCornerTopLeftAction, hotCornerTopLeftCommand, hotCornerTopRightAction, hotCornerTopRightCommand, hotCornerBottomLeftAction, hotCornerBottomLeftCommand, hotCornerBottomRightAction, hotCornerBottomRightCommand, hotCornerAllDisplaysToggle, hotCornerIgnoreFullscreenToggle, hotCornerDelaySlider],
-            [motionAnimateButton, animationStyleChoices, animationSameSpeedToggle, slideDirectionChoices, slideDirectionInChoices, slideDirectionOutChoices, animationSpeedSlider, animationInSlider, animationOutSlider]
+            [motionAnimateButton, animationStyleChoices, followSwipeGesturesToggle, animationSameSpeedToggle, slideDirectionChoices, slideDirectionInChoices, slideDirectionOutChoices, animationSpeedSlider, animationInSlider, animationOutSlider]
         ];
         return settingsView.availableFocusItems([categoryButton].concat(controls[settingsView.controller.settingsCategoryIndex] || []));
     }
@@ -1688,6 +1688,20 @@ Item {
                                     settingsView.controller.clearAnimationTimingPreview();
                                     settingsView.controller.setSetting("animationStyle", value);
                                 }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Follow swipe gestures"
+                            description: "With live Hyprland swipe bindings, let the overview follow your fingers when opening or selecting a window."
+                            visible: settingsView.controller.animationStyle === "glide"
+
+                            Item { Layout.fillWidth: true }
+
+                            SettingToggle {
+                                id: followSwipeGesturesToggle
+                                checked: settingsView.controller.followSwipeGestures
+                                onToggled: function (checked) { settingsView.controller.setSetting("followSwipeGestures", checked); }
                             }
                         }
 

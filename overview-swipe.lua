@@ -40,8 +40,18 @@ return function(direction)
     finish = function(event)
       local recent = event.time_ms - last_time <= flick_max_age
       local flicked = travel > 0 and recent and instant_speed >= flick_speed
-      local outcome = not event.cancelled and (travel >= distance * commit_ratio or flicked) and "commit" or "cancel"
-      send(outcome .. ":" .. velocity_field(recent and not event.cancelled and speed or 0))
+      local outcome = "cancel"
+      local release_speed = recent and not event.cancelled and speed or 0
+      if not event.cancelled then
+        if flicked then
+          outcome = "flick"
+          -- A short flick can finish before the velocity filter catches up.
+          release_speed = math.max(speed, instant_speed)
+        elseif travel >= distance * commit_ratio then
+          outcome = "commit"
+        end
+      end
+      send(outcome .. ":" .. velocity_field(release_speed))
     end,
   }
 end
