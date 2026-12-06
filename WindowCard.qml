@@ -200,6 +200,9 @@ Ui.BorderSurface {
         ? GlideMotion.rectAt(card.glideStart, card.glideFinal, card.glideProgress)
         : null
     readonly property real glideChrome: card.glideActive ? GlideMotion.chromeOpacity(card.glideProgress) : 1
+    readonly property bool glideFocusedLanding: card.glideActive && card.glideStart !== null
+        && card.modelData === card.controller.glideLandingTop
+    readonly property bool glideFullscreenLanding: (Number(WindowModel.ipcFor(card.modelData).fullscreen) & 2) !== 0
     // How much larger than the grid the preview is drawn at most, so its
     // texture is rendered big enough not to look soft on the way.
     readonly property real glideTextureScale: card.glideActive && card.glideStart && card.glideFinal
@@ -223,7 +226,7 @@ Ui.BorderSurface {
     // hidden before the overview opens and once a closing has landed (the
     // overlay can stay a moment longer, while the windows may change).
     readonly property bool glideHidden: card.controller.glideMotion && !card.controller.opened
-        && card.controller.motionProgress <= 0.001
+        && card.controller.motionProgress <= 0.001 && !card.controller.glideHandoffActive
 
     transform: [
         Scale {
@@ -271,6 +274,7 @@ Ui.BorderSurface {
         // unselected ones only as they land.
         : (liftSelection && !selected ? 1 - 0.28 * glideChrome : 1))
         * (card.glideActive && !card.glideStart ? GlideMotion.growOpacity(card.glideProgress) : 1)
+        * card.controller.glidePreviewOpacity
         * (card.glideHidden ? 0 : 1)
 
     MouseArea {
@@ -384,7 +388,14 @@ Ui.BorderSurface {
                 anchors.centerIn: parent
                 width: Math.min(parent.width, parent.height * windowAspectRatio)
                 height: Math.min(parent.height, parent.width / windowAspectRatio)
-                radius: Math.max(0, Style.cornerRadius - Style.spacing.xs)
+                radius: {
+                    var gridRadius = Math.max(0, Style.cornerRadius - Style.spacing.xs);
+                    if (!card.glideFocusedLanding || !card.glideRect)
+                        return gridRadius;
+                    var rounding = card.glideFullscreenLanding ? 0 : card.controller.windowBorders.snapshot.rounding;
+                    var landingRadius = rounding * width / card.glideRect.width;
+                    return gridRadius + (landingRadius - gridRadius) * (1 - card.glideChrome);
+                }
                 // In flight a translucent window stays translucent, as on the
                 // desktop; the backing appears as it lands.
                 readonly property color backing: Commons.Color.background
@@ -474,6 +485,32 @@ Ui.BorderSurface {
                 radius: previewFrame.radius
                 color: "transparent"
                 borderSpec: card.outlineSpec
+            }
+
+            // Hyprland draws the border outside the captured client. Undo
+            // the card's flight scale here to keep it compositor-sized.
+            Loader {
+                id: landingBorder
+                anchors.centerIn: previewFrame
+                active: card.glideFocusedLanding && card.glideRect !== null && !card.glideFullscreenLanding
+                    && card.controller.windowBorders.snapshot.width > 0 && opacity > 0
+                opacity: 1 - GlideMotion.smoothstep(0, 0.25, card.glideProgress)
+                z: 5
+                readonly property real borderWidth: card.controller.windowBorders.snapshot.width
+                width: card.glideRect ? card.glideRect.width + 2 * borderWidth : 0
+                height: card.glideRect ? card.glideRect.height + 2 * borderWidth : 0
+                transform: Scale {
+                    origin.x: landingBorder.width / 2
+                    origin.y: landingBorder.height / 2
+                    xScale: card.glideRect ? previewFrame.width / card.glideRect.width : 1
+                    yScale: card.glideRect ? previewFrame.height / card.glideRect.height : 1
+                }
+                sourceComponent: Ui.BorderSurface {
+                    color: "transparent"
+                    radius: card.glideRect && previewFrame.width > 0 && previewFrame.radius > 0
+                        ? previewFrame.radius * card.glideRect.width / previewFrame.width + landingBorder.borderWidth : 0
+                    borderSpec: card.controller.windowBorders.activeSpec
+                }
             }
 
             Rectangle {

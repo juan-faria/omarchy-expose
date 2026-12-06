@@ -61,6 +61,8 @@ ShellRoot {
         property real motionProgress: 1
         property int motionEpoch: 0
         property bool glideMotion: false
+        property bool glideHandoffActive: false
+        property real glidePreviewOpacity: 1
         property bool glideGateActive: false
         property var glideLandingTop: null
         function glideStartRectFor(model, screenName) { return null; }

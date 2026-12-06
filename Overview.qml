@@ -287,7 +287,16 @@ Item {
     property bool glideFading: false
     readonly property bool glideMotion: root.glideStyle && !root.glideFading
     readonly property bool glideOpening: root.motionTarget > 0
-    readonly property real glideCover: root.glideMotion ? GlideMotion.coverOpacity(root.motionProgress, root.glideOpening) : 1
+    property bool glideHandoffActive: false
+    property real glideHandoffOpacity: 1
+    readonly property real glidePreviewOpacity: root.glideHandoffActive ? Math.min(1, 2 * root.glideHandoffOpacity) : 1
+    readonly property real glideCover: {
+        if (!root.glideMotion || root.closingSwipe)
+            return 1;
+        if (root.glideHandoffActive)
+            return Math.max(0, 2 * root.glideHandoffOpacity - 1);
+        return GlideMotion.coverOpacity(root.motionProgress, root.glideOpening);
+    }
     readonly property real glideBackdrop: root.glideMotion ? GlideMotion.backdropStrength(root.motionProgress) : 1
     readonly property real glideChrome: root.glideMotion && !root.motionSettled ? GlideMotion.chromeOpacity(root.motionProgress) : 1
     // Bumped whenever a transition starts, so Glide cards look up where their
@@ -445,6 +454,9 @@ Item {
     function open(payload) {
         root.openingSwipe = null;
         root.closingSwipe = null;
+        glideHandoffFade.stop();
+        root.glideHandoffActive = false;
+        root.glideHandoffOpacity = 1;
         root.swipeReleaseSpeed = NaN;
         // Taken before the overlay takes keyboard focus. Right after a shell
         // restart the active window is not known yet; focus history may be.
@@ -559,7 +571,8 @@ Item {
     }
 
     function beginExitMotion() {
-        if (root.glideStyle && !root.switchingWorkspaceForActivation && root.motionSettled && !root.glideAnythingLands())
+        if (root.glideStyle && !root.switchingWorkspaceForActivation && !root.glideHandoffActive
+                && root.motionSettled && !root.glideAnythingLands())
             root.glideFading = true;
         root.animateMotionTo(0);
     }
@@ -815,14 +828,16 @@ Item {
         if (message === "commit" || message === "cancel")
             root.swipeReleaseSpeed = speed;
         if (message === "commit" && WindowModel.addressFor(root.closingSwipe.top)) {
+            root.glideHandoffOpacity = 1;
+            root.glideHandoffActive = true;
             root.activate(root.closingSwipe.top);
         } else if (message === "cancel" || message === "commit") {
             root.closingSwipe = null;
             root.animateMotionTo(1);
         } else if (/^\d{1,4}$/.test(message)) {
-            // Keep the cover opaque until the selected window is activated.
+            // Geometry can reach the desktop while the separate cover stays up.
             root.closingSwipe = { top: root.closingSwipe.top,
-                progress: Math.max(GlideMotion.coverClosingEdge, 1 - Number(message) / 1000), speed: speed };
+                progress: Math.max(0, 1 - Number(message) / 1000), speed: speed };
         }
     }
 
@@ -851,7 +866,7 @@ Item {
         var next = target >= 0.5 ? 1 : 0;
         overviewMotionAnimation.stop();
         root.motionTarget = next;
-        var waitForWorkspace = next === 0 && workspaceSlideTimer.running;
+        var waitForWorkspace = next === 0 && workspaceSlideTimer.running && !root.glideHandoffActive;
         var end = waitForWorkspace ? GlideMotion.coverClosingEdge : next;
         var distance = Math.abs(end - root.motionProgress);
         var releaseSpeed = root.swipeReleaseSpeed;
@@ -941,6 +956,11 @@ Item {
 
     function completeMotion() {
         root.motionProgress = root.motionTarget;
+        if (root.motionTarget === 0 && root.glideHandoffActive) {
+            if (!workspaceSlideTimer.running && !glideHandoffFade.running)
+                glideHandoffFade.start();
+            return;
+        }
         if (root.motionTarget > 0) {
             root.openingSwipe = null;
             root.glideLandingTop = null;
@@ -1494,7 +1514,7 @@ Item {
             && Boolean(landingWorkspace && currentWorkspace && landingWorkspace !== currentWorkspace);
         // Focus can change the workspace or put a float over a fullscreen tile.
         // Let the keyboard go while the cover is still in place.
-        if (address && (floating || root.switchingWorkspaceForActivation) && root.surfaceMounted) {
+        if (address && (floating || root.switchingWorkspaceForActivation || root.glideHandoffActive) && root.surfaceMounted) {
             root.activationSequence++;
             root.awaitingActivation = true;
             activationTimeout.restart();
@@ -2231,6 +2251,19 @@ Item {
                 else
                     root.animateMotionTo(1);
             }
+        }
+    }
+
+    NumberAnimation {
+        id: glideHandoffFade
+        target: root
+        property: "glideHandoffOpacity"
+        from: 1
+        to: 0
+        duration: 90
+        onFinished: {
+            root.glideHandoffActive = false;
+            root.completeMotion();
         }
     }
 
