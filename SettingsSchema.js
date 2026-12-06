@@ -115,6 +115,7 @@ var specs = {
     moveCursorToWindow: { fallback: true },
     minimizeFloatingOnTiledActivation: { fallback: false },
     showFooter: { fallback: true },
+    hideSearchBar: { fallback: false },
     closeButton: { fallback: false },
     closeButtonSide: {
         fallback: "right",

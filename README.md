@@ -152,6 +152,7 @@ Open **Settings** from the footer while the overview is open. It is fully keyboa
 - Animation duration saved per mode, linked for in/out by default or expandable to separate timings
 - Slide direction: left (default), right, up, or down. Splitting in/out splits both speed and direction
 - Background: Desktop (default) or Wallpaper, with blur (0–20) and dim (0–90). Glide always shows the wallpaper, since its previews are the windows themselves
+- Hide search bar: off by default. Turn it on to show search in the center of the display only while a query is active
 - Live previews: on (default) or off, which shows a still of each window instead and uses fewer resources on slower computers
 - Selection highlight: outline (default) or lift, which raises and lights only the window Enter opens and marks the current one with a dot
 - Quick Look position: in-place or centered
@@ -215,6 +216,7 @@ omarchy-shell expose workspaceStrip on           # on | off
 omarchy-shell expose workspaceDrag on            # on | off, with the strip on
 omarchy-shell expose workspaceStripIcons off     # on | off, with the strip on
 omarchy-shell expose showFooter on               # on | off
+omarchy-shell expose hideSearchBar on            # on | off
 omarchy-shell expose closeButton off             # off | on
 omarchy-shell expose closeButtonSide right       # left | right
 omarchy-shell expose reorderWindows on           # on | off: off returns to the desktop's order

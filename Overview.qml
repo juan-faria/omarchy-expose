@@ -136,6 +136,7 @@ Item {
     readonly property string backgroundMode: SettingsSchema.read(root.pluginEntry, "backgroundMode")
     readonly property int backgroundBlur: SettingsSchema.read(root.pluginEntry, "backgroundBlur")
     readonly property int backgroundDim: SettingsSchema.read(root.pluginEntry, "backgroundDim")
+    readonly property bool hideSearchBar: SettingsSchema.read(root.pluginEntry, "hideSearchBar")
     // Off until settings load, so a saved "off" never flashes the corner on.
     readonly property bool hotCornerEnabled: pluginSettings.ready && SettingsSchema.read(root.pluginEntry, "hotCornerEnabled")
     // What each corner does: { "top-left": "all-windows", ... }. See HotCorners.js.
@@ -2548,6 +2549,7 @@ Item {
         function backgroundBlur(value: real): string { return root.setSettingFromIpc("backgroundBlur", value); }
         function backgroundDim(value: real): string { return root.setSettingFromIpc("backgroundDim", value); }
         function showFooter(mode: string): string { return root.setSettingFromIpc("showFooter", mode); }
+        function hideSearchBar(mode: string): string { return root.setSettingFromIpc("hideSearchBar", mode); }
         function closeButton(mode: string): string { return root.setSettingFromIpc("closeButton", mode); }
         function closeButtonSide(side: string): string { return root.setSettingFromIpc("closeButtonSide", side); }
         function initialWorkspaceScope(scope: string): string { return root.setSettingFromIpc("initialWorkspaceScope", scope); }
@@ -3138,84 +3140,12 @@ Item {
                     anchors.margins: Style.spacing.sm
                     spacing: Style.spacing.md
 
-                    Ui.BorderSurface {
-                        id: searchBar
-                        opacity: root.glideChrome
+                    Item {
+                        id: searchSlot
+                        // Keep the workspace strip below the display notch.
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: Math.min(Style.space(760), overviewWindow.width - Style.space(48))
-                        Layout.preferredHeight: Style.space(48)
-                        radius: Style.cornerRadius
-                        color: Commons.Color.menu.background
-                        borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.foreground, Style.normalBorderWidth)
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Style.spacing.xl
-                            anchors.rightMargin: Style.spacing.xl
-                            spacing: Style.spacing.md
-                            Text {
-                                text: "⌕"
-                                textFormat: Text.PlainText
-                                color: Commons.Color.menu.text
-                                font.family: Style.font.menuFamily
-                                font.pixelSize: Style.font.heading
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: root.filterText || (root.overviewMode === "app-windows"
-                                    ? root.appNameFor(root.originToplevel) + " windows · type to filter…"
-                                    : "Type to filter windows…")
-                                textFormat: Text.PlainText
-                                color: Commons.Color.menu.text
-                                opacity: root.filterText ? 1 : 0.6
-                                font.family: Style.font.menuFamily
-                                font.pixelSize: Style.font.heading
-                                elide: Text.ElideRight
-                            }
-                            Text {
-                                text: overviewWindow.screenToplevels.length + " windows"
-                                textFormat: Text.PlainText
-                                color: Commons.Color.menu.text
-                                opacity: 0.55
-                                font.family: Style.font.menuFamily
-                                font.pixelSize: Style.font.bodySmall
-                            }
-
-                            ThemeDivider {
-                                vertical: true
-                                Layout.preferredWidth: implicitWidth
-                                Layout.preferredHeight: Style.space(24)
-                            }
-
-                            Text {
-                                Layout.maximumWidth: Style.space(176)
-                                text: searchBar.width < Style.space(640)
-                                    ? (root.workspaceScope === "all" ? "All" : "WS " + overviewWindow.screenWorkspaceLabel)
-                                    : overviewWindow.screenScopeLabel
-                                textFormat: Text.PlainText
-                                color: Commons.Color.accent
-                                font.family: Style.font.menuFamily
-                                font.pixelSize: Style.font.bodySmall
-                                font.bold: true
-                                elide: Text.ElideRight
-                            }
-
-                            ThemedControl {
-                                Layout.preferredWidth: Style.space(34)
-                                Layout.preferredHeight: Style.space(24)
-                                radius: Math.max(0, Style.cornerRadius - Style.spacing.sm)
-                                color: "transparent"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "Tab"
-                                    textFormat: Text.PlainText
-                                    color: Commons.Color.menu.text
-                                    font.family: Style.font.menuFamily
-                                    font.pixelSize: Style.font.caption
-                                }
-                            }
-                        }
+                        Layout.preferredWidth: searchBar.width
+                        Layout.preferredHeight: searchBar.height
                     }
 
                     Loader {
@@ -3314,6 +3244,10 @@ Item {
 
                         Text {
                             anchors.centerIn: parent
+                            anchors.verticalCenterOffset: searchBar.centeredSearchVisible
+                                ? (keyCatcher.height + searchBar.height + height - overviewArea.height) / 2
+                                    - overviewColumn.y - overviewArea.y + Style.spacing.lg
+                                : 0
                             visible: overviewWindow.screenToplevels.length === 0
                             text: root.filterText
                                 ? "No matching windows"
@@ -3367,6 +3301,92 @@ Item {
                                 onEntered: settingsControl.hovered = true
                                 onExited: settingsControl.hovered = false
                                 onClicked: root.openSettings()
+                            }
+                        }
+                    }
+                }
+
+                Ui.BorderSurface {
+                    id: searchBar
+                    readonly property bool centeredSearchVisible: root.hideSearchBar
+                        && root.filterText.length > 0 && overviewWindow.acceptsKeyboard
+                    opacity: root.glideChrome
+                    // The centered bar floats above the grid without reserving a row.
+                    parent: root.hideSearchBar ? keyCatcher : searchSlot
+                    anchors.centerIn: parent
+                    visible: !root.hideSearchBar || searchBar.centeredSearchVisible
+                    z: root.hideSearchBar ? 2 : 0
+                    width: Math.min(Style.space(760), overviewWindow.width - Style.space(48))
+                    height: Style.space(48)
+                    radius: Style.cornerRadius
+                    color: Commons.Color.menu.background
+                    borderSpec: Border.surfaceSpec("menu", "border", Commons.Color.foreground, Style.normalBorderWidth)
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Style.spacing.xl
+                        anchors.rightMargin: Style.spacing.xl
+                        spacing: Style.spacing.md
+                        Text {
+                            text: "⌕"
+                            textFormat: Text.PlainText
+                            color: Commons.Color.menu.text
+                            font.family: Style.font.menuFamily
+                            font.pixelSize: Style.font.heading
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.filterText || (root.overviewMode === "app-windows"
+                                ? root.appNameFor(root.originToplevel) + " windows · type to filter…"
+                                : "Type to filter windows…")
+                            textFormat: Text.PlainText
+                            color: Commons.Color.menu.text
+                            opacity: root.filterText ? 1 : 0.6
+                            font.family: Style.font.menuFamily
+                            font.pixelSize: Style.font.heading
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: overviewWindow.screenToplevels.length + " windows"
+                            textFormat: Text.PlainText
+                            color: Commons.Color.menu.text
+                            opacity: 0.55
+                            font.family: Style.font.menuFamily
+                            font.pixelSize: Style.font.bodySmall
+                        }
+
+                        ThemeDivider {
+                            vertical: true
+                            Layout.preferredWidth: implicitWidth
+                            Layout.preferredHeight: Style.space(24)
+                        }
+
+                        Text {
+                            Layout.maximumWidth: Style.space(176)
+                            text: searchBar.width < Style.space(640)
+                                ? (root.workspaceScope === "all" ? "All" : "WS " + overviewWindow.screenWorkspaceLabel)
+                                : overviewWindow.screenScopeLabel
+                            textFormat: Text.PlainText
+                            color: Commons.Color.accent
+                            font.family: Style.font.menuFamily
+                            font.pixelSize: Style.font.bodySmall
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+
+                        ThemedControl {
+                            Layout.preferredWidth: Style.space(34)
+                            Layout.preferredHeight: Style.space(24)
+                            radius: Math.max(0, Style.cornerRadius - Style.spacing.sm)
+                            color: "transparent"
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "Tab"
+                                textFormat: Text.PlainText
+                                color: Commons.Color.menu.text
+                                font.family: Style.font.menuFamily
+                                font.pixelSize: Style.font.caption
                             }
                         }
                     }

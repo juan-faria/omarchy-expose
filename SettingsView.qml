@@ -991,7 +991,7 @@ Item {
     function settingsFocusItems() {
         var categoryButton = settingsCategoryRepeater.itemAt(settingsView.controller.settingsCategoryIndex);
         var controls = [
-            [backgroundModeChoices, backgroundBlurSlider, backgroundDimSlider, bottomTextToggle],
+            [backgroundModeChoices, backgroundBlurSlider, backgroundDimSlider, hideSearchBarToggle, bottomTextToggle],
             [livePreviewsToggle, selectionStyleChoices, previewPlacementChoices, movePointerToggle, minimizeFloatingToggle, closeButtonToggle, closeButtonSideChoices, reorderWindowsToggle],
             [windowFooterChoices, workspaceLabelStyleChoices],
             [initialWorkspaceScopeChoices, displayModeChoicesControl, specialWorkspacesToggle, workspaceStripToggle, workspaceDragToggle, workspaceStripIconsToggle],
@@ -1189,7 +1189,7 @@ Item {
 
                     SettingsPage {
                         categoryIndex: 0
-                        title: "Backdrop and bottom text"
+                        title: "Backdrop and overview controls"
 
                         SettingRow {
                             label: "Background"
@@ -1239,6 +1239,19 @@ Item {
                                     settingsView.controller.backgroundDimPreview = Math.round(value);
                                     settingsView.controller.setSetting("backgroundDim", value);
                                 }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Hide search bar"
+                            description: "Hide the top search bar until you type. Search then appears in the center of the display."
+
+                            Item { Layout.fillWidth: true }
+
+                            SettingToggle {
+                                id: hideSearchBarToggle
+                                checked: settingsView.controller.hideSearchBar
+                                onToggled: function (checked) { settingsView.controller.setSetting("hideSearchBar", checked); }
                             }
                         }
 

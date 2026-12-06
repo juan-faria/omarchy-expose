@@ -8,6 +8,8 @@ TestCase {
     function test_missingEntryReadsFallbacks() {
         compare(Schema.read(null, "windowFooterStyle"), "floating");
         compare(Schema.read(null, "animationStyle"), "glide");
+        compare(Schema.read(null, "hideSearchBar"), false);
+        compare(Schema.read({hideSearchBar: true}, "hideSearchBar"), true);
         compare(Schema.read(null, "followSwipeGestures"), true);
         compare(Schema.read({followSwipeGestures: false}, "followSwipeGestures"), false);
         compare(Schema.read(null, "backgroundBlur"), 4);
