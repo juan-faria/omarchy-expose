@@ -187,6 +187,7 @@ Item {
     readonly property int hotCornerReach: Style.space(48)
     readonly property int hotCornerDepth: Style.space(6)
     readonly property bool moveCursorToWindow: SettingsSchema.read(root.pluginEntry, "moveCursorToWindow")
+    readonly property bool minimizeFloatingOnTiledActivation: SettingsSchema.read(root.pluginEntry, "minimizeFloatingOnTiledActivation")
     readonly property string multiMonitorMode: SettingsSchema.read(root.pluginEntry, "multiMonitorMode")
     readonly property bool showFooter: SettingsSchema.read(root.pluginEntry, "showFooter")
     readonly property bool closeButton: SettingsSchema.read(root.pluginEntry, "closeButton")
@@ -299,6 +300,9 @@ Item {
     // The window chosen to close onto. It is focused as soon as the overview
     // lets go of the keyboard, so its preview lands on top of its own kind.
     property var glideLandingTop: null
+    property int activationRestoreWorkspaceId: -1
+    property bool awaitingFloatingActivation: false
+    property int floatingActivationSequence: 0
     // The workspace each display is about to show, by display name, when the
     // overview closes onto another workspace: its GlideMotion.workspaceKey.
     // Previews then land on the windows that will be there, not on the ones
@@ -438,6 +442,9 @@ Item {
         root.pendingActivation = null;
         root.pendingWorkspace = null;
         root.glideLandingTop = null;
+        root.activationRestoreWorkspaceId = -1;
+        root.awaitingFloatingActivation = false;
+        floatingActivationTimeout.stop();
         root.glideLandingWorkspaces = {};
         root.closingWorkspaces = null;
         root.draggedToplevel = null;
@@ -519,9 +526,8 @@ Item {
         if (root.backgroundBlurReleasePhase > 0)
             return;
         if (root.surfaceMounted) {
-            if (root.glideStyle && root.motionSettled && !root.glideAnythingLands())
-                root.glideFading = true;
-            root.animateMotionTo(0);
+            if (!root.awaitingFloatingActivation)
+                root.beginExitMotion();
             return;
         }
         overviewMotionAnimation.stop();
@@ -532,6 +538,31 @@ Item {
         backgroundBlurSession.running = false;
         root.clearOverviewScreen();
         root.finishDismiss();
+    }
+
+    function beginExitMotion() {
+        if (root.glideStyle && root.motionSettled && !root.glideAnythingLands())
+            root.glideFading = true;
+        root.animateMotionTo(0);
+    }
+
+    function finishFloatingActivation() {
+        if (!root.awaitingFloatingActivation)
+            return;
+        root.awaitingFloatingActivation = false;
+        floatingActivationTimeout.stop();
+        root.beginExitMotion();
+    }
+
+    Timer {
+        id: floatingActivationTimeout
+        // The compositor normally acknowledges the dispatch before this.
+        interval: 300
+        onTriggered: {
+            if (root.pendingActivation)
+                root.dispatchPendingActivation();
+            root.finishFloatingActivation();
+        }
     }
 
     function dismiss() {
@@ -1292,8 +1323,54 @@ Item {
         var workspace = top.workspace;
         var special = !workspace || String(workspace.name || "").indexOf("special:") === 0;
         var ipc = WindowModel.ipcFor(top);
-        root.setGlideLanding(special || !ipc ? "" : GlideMotion.workspaceKey(ipc.workspace), special ? null : workspace.monitor);
+        var monitor = Hyprland.focusedMonitor;
+        root.activationRestoreWorkspaceId = WindowModel.isMinimized(top) && monitor && monitor.activeWorkspace
+            ? Number(monitor.activeWorkspace.id) : -1;
+        var floating = ipc.floating === true;
+        if (floating && root.activationRestoreWorkspaceId >= 1)
+            root.setGlideLanding(String(root.activationRestoreWorkspaceId), monitor);
+        else
+            root.setGlideLanding(special ? "" : GlideMotion.workspaceKey(ipc.workspace), special ? null : workspace.monitor);
+        var address = WindowModel.addressFor(top);
+        if (address && root.minimizeFloatingOnTiledActivation && !floating)
+            root.prepareActivationBeforeDismiss(address, root.activationRestoreWorkspaceId);
+        // A raise alone cannot show a minimized window or put a float over a
+        // fullscreen tile. Release the keyboard while the overview is still
+        // in place and start closing once Hyprland has applied the activation.
+        if (address && floating && root.surfaceMounted) {
+            root.floatingActivationSequence++;
+            root.awaitingFloatingActivation = true;
+            floatingActivationTimeout.restart();
+        }
         root.dismiss();
+    }
+
+    function raiseWindowCommand(address) {
+        return "hl.dispatch(hl.dsp.window.alter_zorder({ mode = 'top', window = 'address:" + address + "' }))";
+    }
+
+    // Change the stacking under the overview before it exposes the desktop.
+    // Leave focus to dispatchPendingActivation after the keyboard is released.
+    function prepareActivationBeforeDismiss(address, restoreWorkspaceId) {
+        var prepare = "local chosen = hl.get_window('address:" + address + "')"
+            + "; if chosen and not chosen.floating then"
+            + " local workspace = chosen.workspace and chosen.workspace.id"
+            + "; if chosen.workspace and chosen.workspace.name == 'special:minimized' then workspace = " + restoreWorkspaceId + " end"
+            + "; if workspace and workspace >= 1 then"
+            + " local origin = 'omarchy-minimized-from-' .. workspace"
+            + "; for _, other in ipairs(hl.get_workspace_windows(tostring(workspace))) do"
+            + " if other.floating and not other.pinned and other.pid ~= chosen.pid"
+            + " and not (other.class or ''):match('^[Xx]dg%-desktop%-portal') then"
+            + " local window = 'address:' .. other.address"
+            + "; for _, rawTag in ipairs(other.tags or {}) do"
+            + " local tag = rawTag:gsub('%*$', '')"
+            + "; if tag ~= origin and tag:match('^omarchy%-minimized%-from%-%d+$') then"
+            + " hl.dispatch(hl.dsp.window.tag({ tag = '-' .. tag, window = window }))"
+            + " end end"
+            + "; hl.dispatch(hl.dsp.window.tag({ tag = '+' .. origin, window = window }))"
+            + "; hl.dispatch(hl.dsp.window.move({ workspace = 'special:minimized', follow = false, window = window }))"
+            + " end end end end";
+        Hyprland.dispatch("(function() " + prepare + " end)");
     }
 
     // A connector name that is safe to put in a Lua string.
@@ -1418,7 +1495,7 @@ Item {
         // Focus alone does not raise a floating window in Hyprland, so on a
         // floating workspace the chosen window would stay behind the ones
         // covering it. Raise it as well, as Omarchy's Alt+Tab and the dock do.
-        var raise = "hl.dispatch(hl.dsp.window.alter_zorder({ mode = 'top', " + target + " }))";
+        var raise = root.raiseWindowCommand(address);
         // Hyprland keeps a hidden stacking state on a workspace with a
         // maximized or fullscreen window W:
         //   W on top      the usual state once W is maximized or fullscreen
@@ -1462,8 +1539,7 @@ Item {
             + " end; " + focus;
         // A window minimized to the dock comes back to the workspace in front
         // of the user, on top and without animating in, as the dock restores it.
-        var monitor = Hyprland.focusedMonitor;
-        var workspaceId = monitor && monitor.activeWorkspace ? Number(monitor.activeWorkspace.id) : -1;
+        var workspaceId = root.activationRestoreWorkspaceId;
         if (WindowModel.isMinimized(top) && workspaceId >= 1) {
             focus = "hl.dispatch(hl.dsp.window.set_prop({ prop = 'no_anim', value = '1', " + target + " })); "
                 + "hl.dispatch(hl.dsp.window.move({ workspace = '" + workspaceId + "', follow = false, " + target + " })); "
@@ -1471,10 +1547,12 @@ Item {
             restoredAnimationTimer.targets.push(target);
             restoredAnimationTimer.restart();
         }
-        Hyprland.dispatch(root.moveCursorToWindow
-            ? "(function() " + focus + " end)"
-            : "(function() local p = hl.get_cursor_pos(); " + focus
-                + "; hl.dispatch(hl.dsp.cursor.move({ x = p.x, y = p.y })) end)");
+        if (!root.moveCursorToWindow)
+            focus = "local p = hl.get_cursor_pos(); " + focus
+                + "; hl.dispatch(hl.dsp.cursor.move({ x = p.x, y = p.y }))";
+        if (root.awaitingFloatingActivation)
+            focus += "; hl.dispatch(hl.dsp.event('expose:activation-ready:" + root.floatingActivationSequence + "'))";
+        Hyprland.dispatch("(function() " + focus + " end)");
     }
 
     // Keep every restore target when rapid activations restart the delay.
@@ -1498,6 +1576,17 @@ Item {
     // empty), or null when it is not on screen.
     function glideStartRectFor(top, screenName) {
         var ipc = WindowModel.ipcFor(top);
+        // The restore command has run, but the compositor model can still
+        // describe the chosen float as minimized when Glide latches its path.
+        if (top === root.glideLandingTop && ipc.floating === true && root.activationRestoreWorkspaceId >= 1
+                && ipc.workspace && ipc.workspace.name === WindowModel.MINIMIZED_WORKSPACE)
+            ipc = Object.assign({}, ipc, { workspace: { id: root.activationRestoreWorkspaceId } });
+        // Glide latches its landing rectangles before the compositor model
+        // reports the moves. Let those cards fade in place as minimized cards.
+        if (root.minimizeFloatingOnTiledActivation && root.glideLandingTop
+                && WindowModel.willMinimizeForTiledActivation(ipc, WindowModel.ipcFor(root.glideLandingTop),
+                    root.activationRestoreWorkspaceId))
+            return null;
         var monitors = Hyprland.monitors ? Hyprland.monitors.values : [];
         for (var index = 0; index < monitors.length; index++) {
             var monitor = monitors[index];
@@ -2116,6 +2205,8 @@ Item {
             }
             if (event && event.name === "custom" && event.data === "expose.window-overview:toggle")
                 root.toggle();
+            if (event && event.name === "custom" && event.data === "expose:activation-ready:" + root.floatingActivationSequence)
+                root.finishFloatingActivation();
             if (event && event.name === "fullscreen" && root.hotCornerIgnoreFullscreen)
                 Hyprland.refreshToplevels();
         }
@@ -2321,6 +2412,7 @@ Item {
         function hotCornerAllDisplays(mode: string): string { return root.setSettingFromIpc("hotCornerAllDisplays", mode); }
         function hotCornerIgnoreFullscreen(mode: string): string { return root.setSettingFromIpc("hotCornerIgnoreFullscreen", mode); }
         function moveCursorToWindow(mode: string): string { return root.setSettingFromIpc("moveCursorToWindow", mode); }
+        function minimizeFloatingOnTiledActivation(mode: string): string { return root.setSettingFromIpc("minimizeFloatingOnTiledActivation", mode); }
         function multiMonitorMode(mode: string): string { return root.setSettingFromIpc("multiMonitorMode", mode); }
     }
 

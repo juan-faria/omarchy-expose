@@ -992,7 +992,7 @@ Item {
         var categoryButton = settingsCategoryRepeater.itemAt(settingsView.controller.settingsCategoryIndex);
         var controls = [
             [backgroundModeChoices, backgroundBlurSlider, backgroundDimSlider, bottomTextToggle],
-            [livePreviewsToggle, selectionStyleChoices, previewPlacementChoices, movePointerToggle, closeButtonToggle, closeButtonSideChoices, reorderWindowsToggle],
+            [livePreviewsToggle, selectionStyleChoices, previewPlacementChoices, movePointerToggle, minimizeFloatingToggle, closeButtonToggle, closeButtonSideChoices, reorderWindowsToggle],
             [windowFooterChoices, workspaceLabelStyleChoices],
             [initialWorkspaceScopeChoices, displayModeChoicesControl, specialWorkspacesToggle, workspaceStripToggle, workspaceDragToggle, workspaceStripIconsToggle],
             [hotCornerToggle, hotCornerTopLeftAction, hotCornerTopLeftCommand, hotCornerTopRightAction, hotCornerTopRightCommand, hotCornerBottomLeftAction, hotCornerBottomLeftCommand, hotCornerBottomRightAction, hotCornerBottomRightCommand, hotCornerAllDisplaysToggle, hotCornerIgnoreFullscreenToggle, hotCornerDelaySlider],
@@ -1314,6 +1314,19 @@ Item {
                                 id: movePointerToggle
                                 checked: settingsView.controller.moveCursorToWindow
                                 onToggled: function (checked) { settingsView.controller.setSetting("moveCursorToWindow", checked); }
+                            }
+                        }
+
+                        SettingRow {
+                            label: "Minimize unselected floats"
+                            description: "When you select a tiled window, move floating windows on its workspace to Minimized, keeping pinned windows and dialogs for the selected app visible."
+
+                            Item { Layout.fillWidth: true }
+
+                            SettingToggle {
+                                id: minimizeFloatingToggle
+                                checked: settingsView.controller.minimizeFloatingOnTiledActivation
+                                onToggled: function (checked) { settingsView.controller.setSetting("minimizeFloatingOnTiledActivation", checked); }
                             }
                         }
 

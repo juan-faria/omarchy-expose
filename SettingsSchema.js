@@ -112,6 +112,7 @@ var specs = {
     hotCornerIgnoreFullscreen: { fallback: false },
     livePreviews: { fallback: true },
     moveCursorToWindow: { fallback: true },
+    minimizeFloatingOnTiledActivation: { fallback: false },
     showFooter: { fallback: true },
     closeButton: { fallback: false },
     closeButtonSide: {
