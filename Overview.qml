@@ -331,6 +331,11 @@ Item {
         root.glideCapturesWaiting = Math.max(0, root.glideCapturesWaiting + (waiting ? 1 : -1));
     }
     property real motionTarget: 0
+    // Finger travel can arrive before the overlay is mounted.
+    property var openingSwipe: null
+    readonly property string openingSwipeEvent: "expose.window-overview:opening-swipe:"
+    property var closingSwipe: null
+    readonly property string closingSwipeEvent: "expose.window-overview:closing-swipe:"
     // Cards bind to this instead of motionProgress so the animation only
     // notifies them twice, not once per frame.
     readonly property bool motionSettled: root.motionProgress >= 0.999
@@ -435,6 +440,8 @@ Item {
     }
 
     function open(payload) {
+        root.openingSwipe = null;
+        root.closingSwipe = null;
         // Taken before the overlay takes keyboard focus. Right after a shell
         // restart the active window is not known yet; focus history may be.
         root.originToplevel = Hyprland.activeToplevel || WindowModel.mostRecent(root.allToplevels);
@@ -507,6 +514,8 @@ Item {
     Component.onCompleted: root.installLayerRule()
 
     function startDismiss(notifyShell, replay) {
+        root.openingSwipe = null;
+        root.closingSwipe = null;
         root.stopGlideGate();
         if (root.opened && !root.closingWorkspaces) {
             var held = {};
@@ -703,6 +712,94 @@ Item {
         });
     }
 
+    function handleOpeningSwipe(message) {
+        if (message === "start") {
+            if (!root.glideStyle || Style.reduceMotion || root.opened || root.openingPending) {
+                root.toggle();
+                return;
+            }
+            root.open("{}");
+            root.openingSwipe = { progress: 0, released: false };
+            // Reopening during an exit can reuse an already mounted surface.
+            if (root.opened)
+                root.applyOpeningSwipe();
+            return;
+        }
+        if (!root.openingSwipe || root.openingSwipe.released)
+            return;
+        if (message === "cancel") {
+            root.dismiss();
+            return;
+        }
+        if (message === "commit") {
+            root.openingSwipe = { progress: root.openingSwipe.progress, released: true };
+        } else {
+            if (!/^\d{1,4}$/.test(message))
+                return;
+            root.openingSwipe = { progress: Math.min(1, Number(message) / 1000), released: false };
+        }
+        if (root.openingSwipe.released && root.opened && !root.glideGateActive)
+            root.applyOpeningSwipe();
+    }
+
+    function applyOpeningSwipe() {
+        overviewMotionAnimation.stop();
+        root.stopGlideGate();
+        root.motionTarget = 1;
+        if (root.openingSwipe.released)
+            root.animateMotionTo(1);
+    }
+
+    function handleClosingSwipe(message) {
+        if (message === "start") {
+            if (!root.opened || !root.selection || root.closingSwipe)
+                return;
+            if (!root.glideStyle || Style.reduceMotion) {
+                root.activate(root.selection);
+                return;
+            }
+            root.openingSwipe = null;
+            root.closingSwipe = { top: root.selection, progress: root.motionProgress };
+            root.setActivationLanding(root.closingSwipe.top);
+            root.clearPreview();
+            root.stopGlideGate();
+            overviewMotionAnimation.stop();
+            root.motionTarget = 0;
+            root.motionEpoch++;
+            return;
+        }
+        if (!root.closingSwipe)
+            return;
+        if (message === "commit" && WindowModel.addressFor(root.closingSwipe.top)) {
+            root.activate(root.closingSwipe.top);
+        } else if (message === "cancel" || message === "commit") {
+            root.closingSwipe = null;
+            root.animateMotionTo(1);
+        } else if (/^\d{1,4}$/.test(message)) {
+            // Keep the cover opaque until the selected window is activated.
+            root.closingSwipe = { top: root.closingSwipe.top,
+                progress: Math.max(GlideMotion.coverClosingEdge, 1 - Number(message) / 1000) };
+        }
+    }
+
+    // Swipe packets and display frames arrive at different rates. Ease from
+    // the frame already on screen so bursts and reversals don't teleport it.
+    readonly property var trackedSwipe: root.closingSwipe
+        || (root.opened && !root.glideGateActive && root.openingSwipe && !root.openingSwipe.released
+            ? root.openingSwipe : null)
+
+    FrameAnimation {
+        id: swipeMotion
+        running: root.trackedSwipe !== null
+            && Math.abs(root.trackedSwipe.progress - root.motionProgress) > 0.0001
+        onTriggered: {
+            var target = root.trackedSwipe.progress;
+            var gap = target - root.motionProgress;
+            var blend = 1 - Math.exp(-Math.min(swipeMotion.frameTime, 0.025) / 0.025);
+            root.motionProgress = Math.abs(gap) < 0.001 ? target : root.motionProgress + gap * blend;
+        }
+    }
+
     function animateMotionTo(target) {
         root.stopGlideGate();
         var next = target >= 0.5 ? 1 : 0;
@@ -784,6 +881,10 @@ Item {
     function completeMotion() {
         root.motionProgress = root.motionTarget;
         if (root.motionTarget > 0) {
+            root.openingSwipe = null;
+            root.glideLandingTop = null;
+            root.activationRestoreWorkspaceId = -1;
+            root.setGlideLanding("", null);
             root.glideFading = false;
             root.scheduleBackgroundBlurUpdate();
             Qt.callLater(root.focusKeyboardSurface);
@@ -1317,6 +1418,23 @@ Item {
             return;
         root.pendingWorkspace = null;
         root.pendingActivation = top;
+        root.setActivationLanding(top);
+        var ipc = WindowModel.ipcFor(top);
+        var floating = ipc.floating === true;
+        var address = WindowModel.addressFor(top);
+        if (address && root.minimizeFloatingOnTiledActivation && !floating)
+            root.prepareActivationBeforeDismiss(address, root.activationRestoreWorkspaceId);
+        // Release the keyboard while the overview is still in place so the
+        // selected floating window is focused before the exit starts.
+        if (address && floating && root.surfaceMounted) {
+            root.floatingActivationSequence++;
+            root.awaitingFloatingActivation = true;
+            floatingActivationTimeout.restart();
+        }
+        root.dismiss();
+    }
+
+    function setActivationLanding(top) {
         root.glideLandingTop = top;
         // A window on a special workspace comes to the workspace shown, or is
         // shown over it; the display keeps its workspace.
@@ -1331,18 +1449,6 @@ Item {
             root.setGlideLanding(String(root.activationRestoreWorkspaceId), monitor);
         else
             root.setGlideLanding(special ? "" : GlideMotion.workspaceKey(ipc.workspace), special ? null : workspace.monitor);
-        var address = WindowModel.addressFor(top);
-        if (address && root.minimizeFloatingOnTiledActivation && !floating)
-            root.prepareActivationBeforeDismiss(address, root.activationRestoreWorkspaceId);
-        // A raise alone cannot show a minimized window or put a float over a
-        // fullscreen tile. Release the keyboard while the overview is still
-        // in place and start closing once Hyprland has applied the activation.
-        if (address && floating && root.surfaceMounted) {
-            root.floatingActivationSequence++;
-            root.awaitingFloatingActivation = true;
-            floatingActivationTimeout.restart();
-        }
-        root.dismiss();
     }
 
     function raiseWindowCommand(address) {
@@ -2051,8 +2157,12 @@ Item {
     FrameAnimation {
         id: glideGate
         onTriggered: {
-            if ((glideGate.currentFrame >= 2 && root.glideCapturesWaiting <= 0) || glideGate.elapsedTime > 0.3)
-                root.animateMotionTo(1);
+            if ((glideGate.currentFrame >= 2 && root.glideCapturesWaiting <= 0) || glideGate.elapsedTime > 0.3) {
+                if (root.openingSwipe)
+                    root.applyOpeningSwipe();
+                else
+                    root.animateMotionTo(1);
+            }
         }
     }
 
@@ -2205,6 +2315,10 @@ Item {
             }
             if (event && event.name === "custom" && event.data === "expose.window-overview:toggle")
                 root.toggle();
+            if (event && event.name === "custom" && event.data.indexOf(root.openingSwipeEvent) === 0)
+                root.handleOpeningSwipe(event.data.slice(root.openingSwipeEvent.length));
+            if (event && event.name === "custom" && event.data.indexOf(root.closingSwipeEvent) === 0)
+                root.handleClosingSwipe(event.data.slice(root.closingSwipeEvent.length));
             if (event && event.name === "custom" && event.data === "expose:activation-ready:" + root.floatingActivationSequence)
                 root.finishFloatingActivation();
             if (event && event.name === "fullscreen" && root.hotCornerIgnoreFullscreen)

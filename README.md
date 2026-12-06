@@ -61,6 +61,18 @@ The helper sets up these gestures itself. If `input.lua` already loads it, keep 
 
 Only workspace swipes are paused while Exposé is open; other gestures, media keys, and compositor shortcuts keep working.
 
+### Swipe into Glide
+
+With Glide selected and a Hyprland version that supports live Lua gestures, set the swipe actions in `~/.config/hypr/input.lua`:
+
+```lua
+local expose_swipe = dofile(os.getenv("HOME") .. "/.config/omarchy/plugins/expose.window-overview/overview-swipe.lua")
+hl.gesture({ fingers = 3, direction = "up", action = expose_swipe("up") })
+hl.gesture({ fingers = 3, direction = "down", action = expose_swipe("down") })
+```
+
+Replace any existing three-finger up and down bindings. If Omarchy still owns either gesture, unset it before registering the Exposé binding. Swipe up to open the overview or swipe down while it is open to activate the selected window. Release after moving far enough or flick quickly to complete the action. A short, slow swipe returns to where you started.
+
 ### Update
 
 ```sh
