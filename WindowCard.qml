@@ -273,7 +273,9 @@ Ui.BorderSurface {
         // Glide keeps previews opaque over their windows, dimming the
         // unselected ones only as they land.
         : (liftSelection && !selected ? 1 - 0.28 * glideChrome : 1))
-        * (card.glideActive && !card.glideStart ? GlideMotion.growOpacity(card.glideProgress) : 1)
+        * (card.glideActive && card.controller.glideHidesFloat(card.modelData)
+            ? GlideMotion.smoothstep(0.65, 1, card.glideProgress)
+            : (card.glideActive && !card.glideStart ? GlideMotion.growOpacity(card.glideProgress) : 1))
         * card.controller.glidePreviewOpacity
         * (card.glideHidden ? 0 : 1)
 

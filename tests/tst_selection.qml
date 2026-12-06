@@ -69,6 +69,17 @@ TestCase {
         verify(!WindowModel.willMinimizeForTiledActivation(floater, tile, 12));
     }
 
+    function test_floatPreviewStaysHiddenWhileWindowMovesToMinimized() {
+        var workspace = {id: 11, name: "11"};
+        var tile = {workspace: workspace, floating: false, pid: 1};
+        var floater = {workspace: workspace, floating: true, pid: 2};
+        verify(WindowModel.hidesFloatOnTiledLanding(floater, tile, -1));
+        floater.workspace = {name: "special:minimized"};
+        verify(WindowModel.hidesFloatOnTiledLanding(floater, tile, -1));
+        tile.floating = true;
+        verify(!WindowModel.hidesFloatOnTiledLanding(floater, tile, -1));
+    }
+
     function test_nothingLeftSelectsNothing() {
         compare(WindowModel.successorFor([a], [], a), null);
         compare(WindowModel.successorFor([a, b], [b], null), null);

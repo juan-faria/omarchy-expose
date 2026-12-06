@@ -1775,11 +1775,7 @@ Item {
         if (top === root.glideLandingTop && ipc.floating === true && root.activationRestoreWorkspaceId >= 1
                 && ipc.workspace && ipc.workspace.name === WindowModel.MINIMIZED_WORKSPACE)
             ipc = Object.assign({}, ipc, { workspace: { id: root.activationRestoreWorkspaceId } });
-        // Glide latches its landing rectangles before the compositor model
-        // reports the moves. Let those cards fade in place as minimized cards.
-        if (root.minimizeFloatingOnTiledActivation && root.glideLandingTop
-                && WindowModel.willMinimizeForTiledActivation(ipc, WindowModel.ipcFor(root.glideLandingTop),
-                    root.activationRestoreWorkspaceId))
+        if (root.glideHidesFloat(top))
             return null;
         var monitors = Hyprland.monitors ? Hyprland.monitors.values : [];
         for (var index = 0; index < monitors.length; index++) {
@@ -1791,6 +1787,12 @@ Item {
                 return rect;
         }
         return null;
+    }
+
+    function glideHidesFloat(top) {
+        return root.minimizeFloatingOnTiledActivation && root.glideLandingTop
+            && WindowModel.hidesFloatOnTiledLanding(WindowModel.ipcFor(top), WindowModel.ipcFor(root.glideLandingTop),
+                root.activationRestoreWorkspaceId);
     }
 
     // Hyprland before 0.57 crashes on a window capture requested while no

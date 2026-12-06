@@ -63,6 +63,7 @@ ShellRoot {
         property bool glideMotion: false
         property bool glideHandoffActive: false
         property real glidePreviewOpacity: 1
+        function glideHidesFloat(top) { return false; }
         property bool glideGateActive: false
         property var glideLandingTop: null
         function glideStartRectFor(model, screenName) { return null; }
